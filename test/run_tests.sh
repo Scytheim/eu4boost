@@ -45,7 +45,7 @@ rm -f $T/eu4boost_speed_*.csv
 run speed      '[general]\r\nlog=1\r\n' 1000 speed
 run partest    '[general]\r\nlog=1\r\n' 300 partest
 run savezip    '[general]\r\nlog=1\r\n[save]\r\nparallel_compress=1\r\nblock_kb=1024\r\nstats=1\r\n' 300 savezip
-run savezip_off '[general]\r\nlog=1\r\n[save]\r\nstats=1\r\n' 300 savezip
+run savezip_off '[general]\r\nlog=1\r\n[save]\r\nparallel_compress=0\r\nstats=1\r\n' 300 savezip
 run modadd     '[general]\r\nlog=1\r\n[modifiers]\r\nfast_add=1\r\n' 300 modadd
 run modadd_sse2 '[general]\r\nlog=1\r\n[modifiers]\r\nfast_add=1\r\nfast_search=2\r\n' 300 modadd
 run pacing     '[general]\r\nlog=1\r\n[render]\r\nspeed5_days_per_frame=3\r\n' 300 pacing

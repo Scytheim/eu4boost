@@ -407,6 +407,7 @@ static void hk_node(uint8_t* node, void* ctx) {
             return;
         }
     }
+    if (g_cfg.test_ai_node_orig && !g_stats) { o_node(node, ctx); return; }   // test: the game's own node update
     run_node(node, ctx);
 }
 

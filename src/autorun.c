@@ -102,6 +102,57 @@ static void hk_continue(void* fe, void** cb) {
     ((void (*)(void*))(*(void***)cb)[0x18 / 8])(cb);
 }
 
+// ---- [test] watch_events / watch_stop (2026-11-25): events triggered for a scope, by name ----
+// FUN_1406f4f40(event manager, event, scope) is the event manager's TriggerEvent (its debug log lines "TriggerEvent, %u"
+// with the event's number at +0x14 and "PerformImmediate %s" with its title key, a std::string at +0x7e0: the names
+// watched are these keys, e.g. flavor_fra.8.t; several events may share one). The scope's
+// country is read as that function reads it: the tag at +0x44 when +0x4b is set, else at +0x2c; a tag whose top byte
+// is 0 means the owner of the scope's province (+0x28; the province array gs+0x1ca8, 0x2e10 bytes each, owner at
+// +0x468). A tag holds its letters in the low bytes and the country index in bits 32..47. Watched names are logged
+// with the tag and the date; a name in watch_stop ends the run (a test of how an event chain comes out, e.g. the
+// Surrender of Maine: flavor_fra.8.t = England ceded, flavor_fra.7.t = England refused). watch_events=* logs the
+// first 400 events of any name.
+#define RVA_TRIGGER  0x6f4f40u
+static const uint8_t sig_trigger[16] = { 0x48,0x89,0x5c,0x24,0x18,0x48,0x89,0x4c,0x24,0x08,0x55,0x56,0x57,0x41,0x54,0x41 };
+typedef void (*trigger_t)(void*, uint8_t*, uint8_t*);
+static trigger_t o_trigger;
+static volatile LONG g_watch_hit;                      // 1 = a stop event was seen, 2 = the game was asked to close
+static char g_watch_why[200];
+static int name_in(const char* list, const char* name) {   // list "a, b,c": is name one of them exactly
+    size_t n = strlen(name);
+    for (const char* p = list; n && *p;) {
+        while (*p == ',' || *p == ' ') p++;
+        const char* e = p; while (*e && *e != ',') e++;
+        const char* f = e; while (f > p && f[-1] == ' ') f--;
+        if ((size_t)(f - p) == n && !memcmp(p, name, n)) return 1;
+        p = e;
+    }
+    return 0;
+}
+static void hk_trigger(void* mgr, uint8_t* ev, uint8_t* scope) {
+    if (ev && scope) {
+        const char* nm = *(uint64_t*)(ev + 0x7f8) > 15 ? *(const char**)(ev + 0x7e0) : (const char*)(ev + 0x7e0);
+        int stop = name_in(g_cfg.watch_stop, nm);
+        static volatile LONG all_n;                    // watch_events=* logs the first 400 of every name
+        int all = g_cfg.watch_events[0] == '*' && InterlockedIncrement(&all_n) <= 400;
+        if (stop || all || name_in(g_cfg.watch_events, nm)) {
+            uint64_t t = *(uint64_t*)(scope + (scope[0x4b] ? 0x44 : 0x2c));
+            uint8_t* gs = g_gs ? *g_gs : NULL;
+            if (!(uint8_t)(t >> 56) && gs) t = *(uint64_t*)((int64_t)*(int*)(scope + 0x28) * 0x2e10 + *(uint8_t**)(gs + 0x1ca8) + 0x468);
+            char tag[4] = { 0 };
+            for (int i = 0; i < 3; i++) { char c = (char)(t >> (8 * i)); tag[i] = (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ? c : '?'; }
+            char d[16] = "?"; if (gs) fmt_date(*(int*)(gs + GS_DATE), d, sizeof d);
+            eb_log("watch: event %s (#%u) triggered for %s (country %d) on %s%s", nm, *(uint32_t*)(ev + 0x14), tag, (int)(int16_t)(t >> 32), d,
+                   stop ? " - stop" : "");
+            if (stop && !g_watch_hit) {
+                snprintf(g_watch_why, sizeof g_watch_why, "watched event %s for %s on %s", nm, tag, d);
+                g_watch_hit = 1;
+            }
+        }
+    }
+    o_trigger(mgr, ev, scope);
+}
+
 
 // ---- the off-screen window and the simulated player ([test] autorun_offscreen, autorun_input) ----
 // To measure frames and input delay as in play while the PC is used for other work: the game window is
@@ -113,7 +164,8 @@ static void hk_continue(void* fe, void** cb) {
 // and buttons), GetFocus/GetActiveWindow (the game window), WindowFromPoint (the game window over its
 // own rect); ClipCursor, SetCursorPos and TrackMouseEvent do nothing, so the user's pointer is never
 // confined, moved or tracked. CreateWindowExW/SetWindowPos/ShowWindow keep the game's top-level windows
-// off the desktop and unactivated from the start.
+// off the desktop and unactivated from the start; WS_EX_NOACTIVATE (no taskbar button) keeps Windows from
+// handing them the focus when the user closes or minimizes the window in front.
 #define OFF_X 20000
 static HWND g_win;
 static volatile LONG g_ox, g_oy, g_cw = 1280, g_ch = 720;  // client origin (screen) and size
@@ -137,7 +189,7 @@ static int ours(HWND h) {                                  // a top-level window
     return h && pid == GetCurrentProcessId() && !GetParent(h) && !GetWindow(h, GW_OWNER);
 }
 static HWND WINAPI hk_cwe(DWORD ex, LPCWSTR cls, LPCWSTR name, DWORD st, int x, int y, int w, int h, HWND parent, HMENU menu, HINSTANCE inst, LPVOID p) {
-    if (!parent && !(st & WS_CHILD)) { x = OFF_X; y = 0; ex &= ~(DWORD)WS_EX_TOPMOST; }
+    if (!parent && !(st & WS_CHILD)) { x = OFF_X; y = 0; ex = (ex & ~(DWORD)WS_EX_TOPMOST) | WS_EX_NOACTIVATE; }
     return o_cwe(ex, cls, name, st, x, y, w, h, parent, menu, inst, p);
 }
 static BOOL WINAPI hk_swp(HWND h, HWND after, int x, int y, int cx, int cy, UINT f) {
@@ -212,6 +264,11 @@ static DWORD WINAPI off_thread(LPVOID p) {                 // keeps the game win
             RECT c; POINT o = { 0, 0 };
             if (GetClientRect(h, &c) && ClientToScreen(h, &o)) { g_ox = o.x; g_oy = o.y; g_cw = c.right; g_ch = c.bottom; }
             if (!told++) eb_log("autorun: game window kept off the desktop at x %d (client %ldx%ld)", OFF_X, (long)g_cw, (long)g_ch);
+            LONG_PTR ex = GetWindowLongPtrW(h, GWL_EXSTYLE);   // never activated by Windows (another window closes or is
+            if (!(ex & WS_EX_NOACTIVATE)) {                     // minimized) and no taskbar button: the user's keys stay theirs
+                SetWindowLongPtrW(h, GWL_EXSTYLE, (ex & ~(LONG_PTR)WS_EX_APPWINDOW) | WS_EX_NOACTIVATE);
+                static int n; if (n++ < 3) eb_log("autorun: game window set to no-activate (%s)", n == 1 ? "first" : "again");
+            }
             if (g_loaded && !activated) { activated = 1; PostMessageW(h, WM_ACTIVATE, WA_ACTIVE, 0); PostMessageW(h, WM_SETFOCUS, 0, 0); }
         }
         Sleep(200);
@@ -372,7 +429,8 @@ static int vk_of(const char* s) {
 }
 static DWORD WINAPI scripted(LPVOID p) {
     (void)p;
-    while (!g_closed && (!g_started || !g_win)) Sleep(200);
+    if (g_cfg.autorun_newgame) while (!g_closed && (!g_win || eb_ui_front_frames() < 60)) Sleep(200);   // the front end's menu
+    else while (!g_closed && (!g_started || !g_win)) Sleep(200);
     Sleep(3000);
     eb_log("autorun: script starts: %s", g_cfg.autorun_script);
     char buf[sizeof g_cfg.autorun_script]; strncpy(buf, g_cfg.autorun_script, sizeof buf - 1); buf[sizeof buf - 1] = 0;
@@ -417,9 +475,14 @@ static DWORD WINAPI scripted(LPVOID p) {
                    a1, (long)g_fr_n, g_fr_max_us / 1000.0, (long)g_fr_over[0], (long)g_fr_over[1], (long)g_fr_over[2]);
         else if (!strcmp(op, "scan")) { g_script_scan = 1; while (g_script_scan && !g_closed) Sleep(50); }
         else if (!strcmp(op, "run")) g_script_run = 1;
+        else if (!strcmp(op, "waitload")) {               // a new game or a load: until it runs, then MS more (default 2 s)
+            while (!g_closed && !g_started) Sleep(200);
+            Sleep((DWORD)(x > 0 ? x : 2000));
+        }
         else if (!strcmp(op, "end")) { g_script_run = 2; break; }
         else eb_log("autorun: script: unknown command %s", op);
     }
+    if (!g_started && !g_closed) { close_game("the script ended in the front end"); return 0; }   // no game frames to do it
     if (g_script_run != 1) g_script_run = 2;               // the main thread closes the game (close_game is its job)
     return 0;
 }
@@ -457,6 +520,7 @@ void eb_autorun_frame(void) {
         run(); g_kicks++;
         return;
     }
+    if (g_watch_hit == 1) { g_watch_hit = 2; g_last_date = date; close_game(g_watch_why); return; }
     if (g_cfg.autorun_script[0] && g_off) {
         if (g_script_scan == 1) { eb_buildview_scan(); g_script_scan = 0; }
         if (g_script_run == 2) { close_game("the script ended"); return; }
@@ -488,6 +552,14 @@ int eb_autorun_install(void) {
     if (memcmp(b + RVA_CONTINUE, sig_continue, 16) || (st != MH_OK && st != MH_ERROR_ALREADY_INITIALIZED) ||
         MH_CreateHook(b + RVA_CONTINUE, (void*)hk_continue, (void**)&o_continue) != MH_OK || MH_EnableHook(b + RVA_CONTINUE) != MH_OK)
         eb_log("autorun: the continue hook failed - the save warning would wait for a click");
+    if (g_cfg.watch_events[0] || g_cfg.watch_stop[0]) {
+        if (memcmp(b + RVA_TRIGGER, sig_trigger, sizeof sig_trigger) ||
+            MH_CreateHook(b + RVA_TRIGGER, (void*)hk_trigger, (void**)&o_trigger) != MH_OK || MH_EnableHook(b + RVA_TRIGGER) != MH_OK)
+            eb_log("autorun: the event watch hook failed - no event watch");
+        else eb_log("autorun: TEST event watch: %s | the run ends at: %s", g_cfg.watch_events[0] ? g_cfg.watch_events : "-",
+                    g_cfg.watch_stop[0] ? g_cfg.watch_stop : "-");
+    }
+    if (g_cfg.autorun_newgame) eb_log("autorun: TEST a new game: the script starts in the front end");
     if (g_cfg.autorun_offscreen) {
         HANDLE h = NULL;
         if (!offscreen_install()) eb_log("autorun: off-screen hooks failed - minimized instead");

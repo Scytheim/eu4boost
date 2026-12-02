@@ -185,14 +185,14 @@ static void load_config(void) {
     { wchar_t ws[8]; GetPrivateProfileStringW(L"parallel", L"ai_item_focus", L"", ws, 8, ini);           // diagnostics
       for (int i = 0; i < 3; i++) c->ai_item_focus[i] = (char)ws[i] && ws[1] && ws[2] ? (char)ws[i] : 0; }
     c->ai_split             = ini_int(ini, L"parallel",  L"ai_split", 0);          // experimental
-    c->ai_path_ahead        = ini_int(ini, L"parallel",  L"ai_path_ahead", 0);     // experimental
+    c->ai_path_ahead        = ini_int(ini, L"parallel",  L"ai_path_ahead", 1);     // experimental
     c->ai_split_min         = ini_int(ini, L"parallel",  L"ai_split_min", 8);
-    c->ai_prov_split        = ini_int(ini, L"parallel",  L"ai_prov_split", 0);     // experimental
+    c->ai_prov_split        = ini_int(ini, L"parallel",  L"ai_prov_split", 1);     // experimental
     c->ai_prov_min          = ini_int(ini, L"parallel",  L"ai_prov_min", 50);
-    c->ai_ae_cache          = ini_int(ini, L"parallel",  L"ai_ae_cache", 0);       // experimental
-    c->ai_army_fast         = ini_int(ini, L"parallel",  L"ai_army_fast", 0);      // experimental
-    c->ai_land_memo         = ini_int(ini, L"parallel",  L"ai_land_memo", 0);      // experimental
-    c->ai_deal_memo         = ini_int(ini, L"parallel",  L"ai_deal_memo", 0);      // experimental
+    c->ai_ae_cache          = ini_int(ini, L"parallel",  L"ai_ae_cache", 1);       // experimental
+    c->ai_army_fast         = ini_int(ini, L"parallel",  L"ai_army_fast", 1);      // experimental
+    c->ai_land_memo         = ini_int(ini, L"parallel",  L"ai_land_memo", 1);      // experimental
+    c->ai_deal_memo         = ini_int(ini, L"parallel",  L"ai_deal_memo", 1);      // experimental
     c->alloc_enabled        = ini_int(ini, L"allocator", L"enabled", 1);
     c->alloc_guard_foreign  = ini_int(ini, L"allocator", L"guard_foreign", 1);
     c->alloc_large_pages    = ini_int(ini, L"allocator", L"large_pages", 0);
@@ -207,27 +207,27 @@ static void load_config(void) {
     c->prof_all_threads_wall= ini_int(ini, L"profiler",  L"wall_clock_all_threads", 0);
     c->prof_tag_days        = ini_int(ini, L"profiler",  L"tag_days", 0);         // diagnostics
     c->bg_full_speed        = ini_int(ini, L"threads",   L"background_full_speed", 0);
-    c->speed5_midtick_ms    = ini_int(ini, L"render",    L"speed5_midtick_frame_ms", 50);
+    c->speed5_midtick_ms    = ini_int(ini, L"render",    L"speed5_midtick_frame_ms", 20);
     c->days_per_frame       = ini_int(ini, L"render",    L"speed5_days_per_frame", 1);    // experimental
     c->frame_budget_ms      = ini_int(ini, L"render",    L"speed5_frame_budget_ms", 100);
     c->online_poll_ms       = ini_int(ini, L"online",    L"poll_interval_ms", 100);
     c->online_running_only  = ini_int(ini, L"online",    L"only_while_running", 1);
     c->zero_min_bytes       = ini_int(ini, L"allocator", L"zero_fill_min_bytes", 65536);
     c->zero_os_kb           = ini_int(ini, L"allocator", L"zero_fill_windows_kb", 1024);
-    c->save_par             = ini_int(ini, L"save",      L"parallel_compress", 0); // experimental
+    c->save_par             = ini_int(ini, L"save",      L"parallel_compress", 1); // experimental
     c->save_block_kb        = ini_int(ini, L"save",      L"block_kb", 2048);
     c->save_threads         = ini_int(ini, L"save",      L"threads", 0);
     c->save_stats           = ini_int(ini, L"save",      L"stats", 0);
-    c->save_fmt             = ini_int(ini, L"save",      L"fast_format", 0);      // experimental
-    c->save_countries       = ini_int(ini, L"save",      L"parallel_countries", 0); // experimental
-    c->save_provinces       = ini_int(ini, L"save",      L"parallel_provinces", 0); // experiment (2026-11-07)
-    c->save_fast_checksum   = ini_int(ini, L"save",      L"fast_checksum", 0);      // experiment (2026-11-10), 2 = + compare with the game's
+    c->save_fmt             = ini_int(ini, L"save",      L"fast_format", 1);      // experimental
+    c->save_countries       = ini_int(ini, L"save",      L"parallel_countries", 1); // experimental
+    c->save_provinces       = ini_int(ini, L"save",      L"parallel_provinces", 1); // experiment (2026-11-07)
+    c->save_fast_checksum   = ini_int(ini, L"save",      L"fast_checksum", 1);      // experiment (2026-11-10), 2 = + compare with the game's
     c->save_list_cache      = ini_int(ini, L"save",      L"list_cache", 1);
     c->script_fast_vars     = ini_int(ini, L"script",    L"fast_variables", 1);
-    c->mod_fast             = ini_int(ini, L"modifiers", L"fast_add", 0);         // experimental
+    c->mod_fast             = ini_int(ini, L"modifiers", L"fast_add", 1);         // experimental
     c->mod_verify           = ini_int(ini, L"modifiers", L"verify", 0);
     c->mod_search           = ini_int(ini, L"modifiers", L"fast_search", 1);
-    c->prov_text_cache      = ini_int(ini, L"modifiers", L"prov_text_cache", 0);   // experimental
+    c->prov_text_cache      = ini_int(ini, L"modifiers", L"prov_text_cache", 1);   // experimental
     c->mod_stats            = ini_int(ini, L"modifiers", L"stats", 0);
     c->country_stats        = ini_int(ini, L"country",   L"stats", 0);
     c->country_parallel_refresh = ini_int(ini, L"country", L"parallel_refresh", 0); // experimental, 2-4 = analysis modes
@@ -243,7 +243,7 @@ static void load_config(void) {
     if (c->country_parallel_war != 0 && c->country_parallel_war != 2) {
         c->country_war_ignored = c->country_parallel_war; c->country_parallel_war = 0;
     }
-    c->country_parallel_annex = ini_int(ini, L"country", L"parallel_annex", 0);
+    c->country_parallel_annex = ini_int(ini, L"country", L"parallel_annex", 1);
     c->country_test_annex = ini_int(ini, L"country", L"test_annex", 0);          // testing only, not in the ini files
     c->country_test_war_all = ini_int(ini, L"country", L"test_war_all", 0);       // testing only, not in the ini files
     c->country_test_truce_end = ini_int(ini, L"country", L"test_truce_end", 0);   // testing only, not in the ini files
@@ -260,8 +260,15 @@ static void load_config(void) {
         { wchar_t ws[2048]; GetPrivateProfileStringW(L"test", L"autorun_script", L"", ws, 2048, ini);
           WideCharToMultiByte(CP_ACP, 0, ws, -1, c->autorun_script, sizeof c->autorun_script, NULL, NULL);
           c->autorun_script[sizeof c->autorun_script - 1] = 0; }
+        c->autorun_newgame = ini_int(ini, L"test", L"autorun_newgame", 0);
+        c->front_fps = ini_int(ini, L"test", L"front_fps", 0);
+        { wchar_t ws[512]; GetPrivateProfileStringW(L"test", L"watch_events", L"", ws, 512, ini);
+          WideCharToMultiByte(CP_ACP, 0, ws, -1, c->watch_events, sizeof c->watch_events, NULL, NULL); c->watch_events[sizeof c->watch_events - 1] = 0;
+          GetPrivateProfileStringW(L"test", L"watch_stop", L"", ws, 512, ini);
+          WideCharToMultiByte(CP_ACP, 0, ws, -1, c->watch_stop, sizeof c->watch_stop, NULL, NULL); c->watch_stop[sizeof c->watch_stop - 1] = 0; }
         c->test_warview = ini_int(ini, L"test", L"warview", 0);
         c->test_path_stats = ini_int(ini, L"test", L"ai_path_stats", 0);
+        c->test_ai_node_orig = ini_int(ini, L"test", L"ai_node_orig", 0);
         c->test_ironman_name = ini_int(ini, L"test", L"ironman_name", 0);
         c->test_loc_fiber = ini_int(ini, L"test", L"loc_fiber", 0);
         c->test_diplo_freed = ini_int(ini, L"test", L"diplo_freed", 0);
@@ -276,15 +283,16 @@ static void load_config(void) {
         c->test_rng_count = ini_int(ini, L"test", L"rng_count", 0);
         c->test_open_log = ini_int(ini, L"test", L"open_log", 0);
     }
-    c->load_warm_files      = ini_int(ini, L"load",      L"warm_files", 0);         // experiment (2026-11-10)
+    c->load_warm_files      = ini_int(ini, L"load",      L"warm_files", 1);         // experiment (2026-11-10)
     c->load_warm_threads    = ini_int(ini, L"load",      L"warm_threads", 0);
-    c->render_alert_refresh_ms = ini_int(ini, L"render", L"alert_refresh_ms", 0);   // experiment (2026-11-10): 0 = every frame as the game does
+    c->render_alert_refresh_ms = ini_int(ini, L"render", L"alert_refresh_ms", 100);   // experiment (2026-11-10): 0 = every frame as the game does
     c->render_alert_stats   = ini_int(ini, L"render",    L"alert_stats", 0);
     c->render_speed5_gap_pct = ini_int(ini, L"render",   L"speed5_gap_pct", 0);     // experiment (2026-11-10): 0 = the game's own pacing
     c->diag_day_gap         = ini_int(ini, L"diag",      L"day_gap", 0);            // read-only diagnostic (2026-11-10)
-    c->gui_fast_build_list  = ini_int(ini, L"gui",       L"fast_build_list", 0);    // experiment (2026-11-11), 2 = + verify, 3 = timed only
+    c->diag_pause_watch     = ini_int(ini, L"diag",      L"pause_watch", 0);        // read-only diagnostic (2026-11-25)
+    c->gui_fast_build_list  = ini_int(ini, L"gui",       L"fast_build_list", 1);    // experiment (2026-11-11), 2 = + verify, 3 = timed only
     c->diag_ai_strategy     = ini_int(ini, L"diag",      L"ai_strategy", 0);        // read-only diagnostic (2026-11-11)
-    c->ai_fast_objectives   = ini_int(ini, L"ai",        L"fast_objectives", 0);    // experiment (2026-11-12), 2 = + verify
+    c->ai_fast_objectives   = ini_int(ini, L"ai",        L"fast_objectives", 1);    // experiment (2026-11-12), 2 = + verify
     c->load_fast_rng        = ini_int(ini, L"load",      L"fast_rng_replay", 1);    // 1 = on (default since 0.4.12, report 144), 2 = + verify
     c->console_hotkey       = ini_int(ini, L"console",   L"ironman_hotkey", 0);
     c->guard_tooltip        = ini_int(ini, L"guard",     L"tooltip", 1);
@@ -296,9 +304,9 @@ static void load_config(void) {
     c->guard_diplo_reset    = ini_int(ini, L"guard",     L"diplomacy_reset", 1);
     c->leak_subject_modifiers = ini_int(ini, L"leaks",   L"subject_modifiers", 1);
     c->leak_ai_actions      = ini_int(ini, L"leaks",     L"ai_actions", 1);
-    c->leak_province_items  = ini_int(ini, L"leaks",     L"province_items", 0);
-    c->leak_diplo_actions   = ini_int(ini, L"leaks",     L"diplo_actions", 0);
-    c->leak_message_popups  = ini_int(ini, L"leaks",     L"message_popups", 0);
+    c->leak_province_items  = ini_int(ini, L"leaks",     L"province_items", 1);
+    c->leak_diplo_actions   = ini_int(ini, L"leaks",     L"diplo_actions", 1);
+    c->leak_message_popups  = ini_int(ini, L"leaks",     L"message_popups", 1);
     c->ui_timing            = ini_int(ini, L"general",   L"ui_timing", 0);       // diagnostics
     c->play_monitor         = ini_int(ini, L"diag",      L"play_monitor", 0);
     c->play_monitor_s       = ini_int(ini, L"diag",      L"play_monitor_s", 30);

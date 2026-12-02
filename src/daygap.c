@@ -23,6 +23,7 @@
 // (the timer itself calls it, twice when it issues a day) and its getter of the pause object (+0x100, read_gate).
 // Log lines every minute and at exit.
 #include "common.h"
+#include <tlhelp32.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -45,7 +46,7 @@ typedef struct {
     LONG64 before_frames, after_frames, before_calls, after_calls;
     LONG64 why_before[R_N], why_after[R_N];                       // what the timer calls in the two parts ran into
     LONG64 gate_before[4], gate_after[4];                         // frames of the two parts by the pause object's state (read_gate)
-    LONG64 held, held_t;                                          // gaps with "session says wait" or over 2 s (pauses)
+    LONG64 held, held_t, held_short;                              // gaps with "session says wait", over 2 s, or the pause flag seen (pauses); of them under 2 s
     LONG64 calls[5][R_N];                                         // every timer call, by speed
     double dt_sum; LONG64 wall_t;                                 // the dt the game gave its timer against the wall time, at speed 5
     LONG64 before_max, after_max;
@@ -120,6 +121,7 @@ static void on_timer(int speed, int why, LONGLONG now, float dt) {
 // (6.7 frames), so something pauses most frames. The session's pause object (virtual +0x100, the one autorun.c
 // unpauses) is read once a frame between two ticks: 0 = nothing pauses, 1 = the flag, 2 = a pause request, 3 = not readable.
 #define RVA_GS 0x233fe78u
+static void* volatile g_pw_obj;                                   // the pause object seen by the last frame (pause_watch)
 static int read_gate(void* u) {
     (void)u;
     uint8_t* gs = *(uint8_t* volatile*)(g_base + RVA_GS);
@@ -128,6 +130,7 @@ static int read_gate(void* u) {
     if (!session) return 3;
     void** pause = ((void** (*)(void*))(*(void***)session)[0x100 / 8])(session);
     if (!pause) return 3;
+    g_pw_obj = pause;
     if (*((uint8_t*)pause + 0x48)) return 1;
     return (((uintptr_t)pause[1] - (uintptr_t)pause[0]) & ~(uintptr_t)7) ? 2 : 0;
 }
@@ -152,7 +155,10 @@ static void on_tick(int end, LONGLONG now) {
     }
     if (g_t_tick1 && g_t_issue) {                                 // a whole gap, with the issue of the tick that starts now
         LONGLONG gap = now - g_t_tick1;
-        if (c.held || gap > g_two_s) { g.held++; g.held_t += gap; }
+        // a pause: the session said wait, over 2 s, or a frame of the gap saw the pause flag or a request (a popup that
+        // pauses, a quick press of space: under 2 s these were counted as days until 2026-11-25)
+        int paused = c.gate[0][1] || c.gate[0][2] || c.gate[1][1] || c.gate[1][2];
+        if (c.held || gap > g_two_s || paused) { g.held++; g.held_t += gap; if (gap <= g_two_s) g.held_short++; }
         else {
             LONGLONG before = g_t_issue > g_t_tick1 ? g_t_issue - g_t_tick1 : 0, after = gap - before;
             g.days++; if (!before) g.early++;
@@ -166,8 +172,137 @@ static void on_tick(int end, LONGLONG now) {
     }
     g_in_tick = 1; g_t_tick0 = now; g_t_issue = 0;
 }
+// The frames counted here are POPS_RunCallbacks calls (crash.c). In a game frame (FUN_1414c25a0) the game calls it
+// twice, at the frame's start (0x1414ada90) and in the scene update (0x1414c5810, after the timer), and in the
+// off-screen tests of 2026-12-02 both with the same handle: about 2 of these frames make one game frame.
+// An issued day waits for nothing: the frame that ran a tick issues the next day (timer after the session
+// update), then updates the scene and draws; the next frame's session update runs it (docs/ANALYSIS_LOG.md 12-02).
 void eb_dg_frame(void) { on_frame(); }                            // crash.c: a frame begins (main thread)
 void eb_dg_day(int end) { on_tick(end, qpc()); }                  // guard.c: the daily tick starts (0) / has ended (1), main thread
+
+// ---- [diag] pause_watch=1 (2026-11-25): who writes the pause byte ----
+// The pause object's +0x48 is the game's pause flag (FUN_1407e0250 toggles it with the player's name, FUN_1407e02d0 is
+// the "Game paused by" command). In real play it is set in nearly every frame between a tick's end and the next issue
+// (11-24: 3.5 frames, 16 ms a day), in the off-screen tests never. A hardware data breakpoint (debug register 0: write,
+// 1 byte) on that byte in every thread of the game; a vectored handler counts the writes by code address, the value
+// written and the next return addresses, and keeps the first ones with their time after the last tick's end.
+// Nothing of the game is changed; the threads are suspended only to set their debug registers (once each).
+#define PW_SITES 64
+#define PW_FIRST 40
+#define PW_TIDS 1024
+typedef struct { uint64_t pc[5]; LONG64 n[2], in_tick, in_gap; } pw_site_t;
+static pw_site_t g_pw[PW_SITES];
+static volatile LONG g_pw_lock;
+static LONG64 g_pw_total, g_pw_full;
+static volatile uint8_t* g_pw_addr;                               // the watched byte (0 = none)
+static char g_pw_first[PW_FIRST][200]; static volatile LONG g_pw_nfirst;
+static DWORD g_pw_tids[PW_TIDS]; static int g_pw_ntids;
+static int pw_frames(CONTEXT c, uint64_t* pc, int max) {          // the writing instruction's next address and return addresses
+    int n = 0;
+    pc[n++] = c.Rip;
+    while (n < max) {
+        DWORD64 base = 0; PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(c.Rip, &base, NULL);
+        if (!f) {                                                 // a leaf function: its return address is at rsp (once only)
+            if (n > 1) break;
+            c.Rip = *(DWORD64*)c.Rsp; c.Rsp += 8;
+        } else { void* hd = NULL; DWORD64 ef = 0; RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, c.Rip, f, &c, &hd, &ef, NULL); }
+        if (!c.Rip) break;
+        pc[n++] = c.Rip;
+    }
+    return n;
+}
+static LONG CALLBACK pw_veh(EXCEPTION_POINTERS* e) {
+    if (e->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP || !(e->ContextRecord->Dr6 & 1)) return EXCEPTION_CONTINUE_SEARCH;
+    CONTEXT* c = e->ContextRecord;
+    c->Dr6 &= ~(DWORD64)0xf;
+    volatile uint8_t* a = g_pw_addr;
+    int v = a ? (*a != 0) : 0;
+    uint64_t pc[5] = { 0 }; pw_frames(*c, pc, 5);
+    LONGLONG now = qpc(); int in_tick = g_in_tick, in_gap = !in_tick && g_t_tick1 && now - g_t_tick1 < g_two_s;
+    while (InterlockedExchange(&g_pw_lock, 1)) YieldProcessor();
+    g_pw_total++;
+    int k = -1;
+    for (int i = 0; i < PW_SITES; i++) {
+        if (!g_pw[i].n[0] && !g_pw[i].n[1]) { k = i; memcpy(g_pw[i].pc, pc, sizeof pc); break; }
+        if (!memcmp(g_pw[i].pc, pc, sizeof pc)) { k = i; break; }
+    }
+    if (k < 0) g_pw_full++;
+    else { g_pw[k].n[v]++; g_pw[k].in_tick += in_tick; g_pw[k].in_gap += in_gap; }
+    if (g_pw_nfirst < PW_FIRST) {
+        snprintf(g_pw_first[g_pw_nfirst++], sizeof g_pw_first[0], "%s %s %.1f ms after the last tick's end by %llx < %llx < %llx < %llx < %llx (thread %lu)",
+                 v ? "set" : "clear", in_tick ? "in a tick," : "", g_t_tick1 ? (now - g_t_tick1) * g_ms : -1.0, (unsigned long long)pc[0],
+                 (unsigned long long)pc[1], (unsigned long long)pc[2], (unsigned long long)pc[3], (unsigned long long)pc[4], GetCurrentThreadId());
+    }
+    InterlockedExchange(&g_pw_lock, 0);
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+static int pw_arm(DWORD tid, uint64_t addr) {                     // debug register 0 of thread tid: write of 1 byte at addr (0 = off)
+    HANDLE h = OpenThread(THREAD_GET_CONTEXT | THREAD_SET_CONTEXT | THREAD_SUSPEND_RESUME, FALSE, tid);
+    if (!h) return 0;
+    int ok = 0;
+    if (SuspendThread(h) != (DWORD)-1) {
+        CONTEXT c; memset(&c, 0, sizeof c); c.ContextFlags = CONTEXT_DEBUG_REGISTERS;
+        if (GetThreadContext(h, &c)) {
+            c.Dr0 = addr;
+            c.Dr7 &= ~(DWORD64)0xf0003;                           // L0/G0, RW0, LEN0
+            if (addr) c.Dr7 |= 1 | (1ull << 16);                  // L0, RW0 = 01 (write), LEN0 = 00 (1 byte)
+            ok = SetThreadContext(h, &c) != 0;
+        }
+        ResumeThread(h);
+    }
+    CloseHandle(h);
+    return ok;
+}
+static DWORD WINAPI pw_thread(LPVOID u) {
+    (void)u;
+    DWORD self = GetCurrentThreadId(), pid = GetCurrentProcessId();
+    for (;;) {
+        Sleep(2000);
+        void* obj = g_pw_obj;
+        if (!obj) continue;
+        uint8_t* want = (uint8_t*)obj + 0x48;
+        if (want != g_pw_addr) {                                  // a new pause object (a load): every thread again
+            g_pw_addr = want; g_pw_ntids = 0;
+            eb_log("daygap: pause watch on the pause object %p (+0x48 now %d)", obj, *want);
+        }
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if (snap == INVALID_HANDLE_VALUE) continue;
+        THREADENTRY32 te; te.dwSize = sizeof te;
+        for (BOOL more = Thread32First(snap, &te); more; more = Thread32Next(snap, &te)) {
+            if (te.th32OwnerProcessID != pid || te.th32ThreadID == self) continue;
+            int seen = 0; for (int i = 0; i < g_pw_ntids && !seen; i++) seen = g_pw_tids[i] == te.th32ThreadID;
+            if (seen || g_pw_ntids >= PW_TIDS) continue;
+            if (pw_arm(te.th32ThreadID, (uint64_t)(uintptr_t)want)) g_pw_tids[g_pw_ntids++] = te.th32ThreadID;
+        }
+        CloseHandle(snap);
+    }
+    return 0;
+}
+static void pw_report(int all) {                                  // all = the sites and the first writes (at exit), else one line
+    if (!g_pw_addr && !g_pw_total) return;
+    static pw_site_t s[PW_SITES]; static char first[PW_FIRST][200];
+    while (InterlockedExchange(&g_pw_lock, 1)) YieldProcessor();  // copy, then log without the lock (the handler may wait for it)
+    memcpy(s, g_pw, sizeof s); memcpy(first, g_pw_first, sizeof first);
+    LONG64 total = g_pw_total, full = g_pw_full; LONG nfirst = g_pw_nfirst;
+    InterlockedExchange(&g_pw_lock, 0);
+    eb_log("daygap: pause watch%s: %lld writes of the pause byte, %d threads armed%s", all ? " (whole session)" : "", (long long)total, g_pw_ntids,
+           full ? " (site table full)" : "");
+    if (!all) return;
+    for (int i = 0; i < PW_SITES && (s[i].n[0] || s[i].n[1]); i++)
+        eb_log("daygap:   pause byte set %lld / cleared %lld times (in a tick %lld, between days %lld) by %llx < %llx < %llx < %llx < %llx",
+               (long long)s[i].n[1], (long long)s[i].n[0], (long long)s[i].in_tick, (long long)s[i].in_gap,
+               (unsigned long long)s[i].pc[0], (unsigned long long)s[i].pc[1], (unsigned long long)s[i].pc[2],
+               (unsigned long long)s[i].pc[3], (unsigned long long)s[i].pc[4]);
+    for (int i = 0; i < nfirst; i++) eb_log("daygap:   write %d: %s", i + 1, first[i]);
+}
+static void pw_install(void) {
+    if (!g_cfg.diag_pause_watch) return;
+    if (!AddVectoredExceptionHandler(1, pw_veh)) { eb_log("daygap: pause watch: no exception handler - off"); return; }
+    HANDLE h = CreateThread(NULL, 64 << 10, pw_thread, NULL, 0, NULL);
+    if (!h) { eb_log("daygap: pause watch: no thread - off"); return; }
+    CloseHandle(h);
+    eb_log("daygap: DIAGNOSTIC pause watch - a hardware data breakpoint on the pause byte records who writes it (nothing is changed)");
+}
 
 static void line(const dg_t* s, const char* what) {
     char w1[300], w2[300]; int n1 = 0, n2 = 0;
@@ -184,8 +319,8 @@ static void line(const dg_t* s, const char* what) {
            (double)s->before_t * g_ms / d, (double)s->before_frames / d, (double)s->before_calls / d, (double)s->before_max * g_ms,
            (double)s->after_t * g_ms / d, (double)s->after_frames / d, (double)s->after_calls / d, (double)s->after_max * g_ms);
     eb_log("daygap:   %lld of the days were issued before the tick had ended | timer calls that did not issue a day: %s | calls between the issue "
-           "and the tick: %s | pauses: %lld (%.1f s) | game timer %.1f s for %.1f s of wall time", (long long)s->early, n1 ? w1 : "none",
-           n2 ? w2 : "none", (long long)s->held, (double)s->held_t * g_ms / 1000.0, s->dt_sum, (double)s->wall_t * g_ms / 1000.0);
+           "and the tick: %s | pauses: %lld (%.1f s; %lld of them under 2 s) | game timer %.1f s for %.1f s of wall time", (long long)s->early, n1 ? w1 : "none",
+           n2 ? w2 : "none", (long long)s->held, (double)s->held_t * g_ms / 1000.0, (long long)s->held_short, s->dt_sum, (double)s->wall_t * g_ms / 1000.0);
     eb_log("daygap:   frames by the pause object's state - until the issue: nothing pauses %lld, pause flag %lld, pause request %lld, unreadable %lld | "
            "from the issue to the tick: %lld, %lld, %lld, %lld | usual tick %.1f ms, usual issue-to-tick %.1f ms, speed5_gap_pct %d",
            (long long)s->gate_before[0], (long long)s->gate_before[1], (long long)s->gate_before[2], (long long)s->gate_before[3],
@@ -241,7 +376,7 @@ static void hk_timer(uint8_t* gs, float dt) {
     on_timer(speed, why, now, dt);
     if (g_diag && now - g_t_report >= g_report_every) {
         g_t_report = now;
-        if (g.days >= 20) { line(&g, "last minute"); add(&g_all, &g); memset(&g, 0, sizeof g); }      // every minute: a session that crashes leaves them too
+        if (g.days >= 20) { line(&g, "last minute"); add(&g_all, &g); memset(&g, 0, sizeof g); pw_report(0); }      // every minute: a session that crashes leaves them too
     }
 }
 
@@ -271,6 +406,7 @@ int eb_daygap_install(void) {
     }
     eb_dg_on = 1; g_diag = g_cfg.diag_day_gap; g_pace_pct = pct; g_pace_cap = f.QuadPart / 5;
     if (g_diag) eb_log("daygap: DIAGNOSTIC what keeps the game from issuing the next day is counted every frame (nothing is changed)");
+    if (g_diag) pw_install();                                     // the pause object is found by the frame's read_gate
     if (pct) eb_log("daygap: at speed 5 the next day waits until the normal frames after a daily tick have had %d%% of a usual tick's time "
                     "(EXPERIMENT: more even frames for a little less speed; a day's content is unchanged)", pct);
     return 1;
@@ -286,6 +422,7 @@ void eb_daygap_report(void) {
     if (!g_diag) return;
     add(&g_all, &g);
     if (g_all.days) line(&g_all, "whole session");
+    pw_report(1);
     char s[700]; int n = 0;
     for (int sp = 0; sp < 5; sp++) {
         LONG64 t = 0; for (int r = 0; r < R_N; r++) t += g_all.calls[sp][r];

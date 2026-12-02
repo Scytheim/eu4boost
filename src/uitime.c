@@ -204,6 +204,12 @@ static uintptr_t timed(int i, uintptr_t a, uintptr_t b, uintptr_t c, uintptr_t d
     if (starter) g_load_depth--;
     if ((i == U_FIXES || i == U_INIT_GAME) && g_load_t0) g_load_done = 1;
     if (main && g_wait_t && i == U_FRONT && dt * g_ms >= 50.0) g_wait_busy += dt;   // that frame worked, it did not wait
+    if (main && i == U_FRONT && g_cfg.front_fps > 0 && (!g_load_t0 || g_wait_t)) {   // testing: menus and the country
+        static LONGLONG last;                                     // choice only (never a load step): a frame cap so an
+        double gap = 1000.0 / g_cfg.front_fps, el = last ? (e - last) * g_ms : gap;   // off-screen test uses little GPU
+        if (el < gap) Sleep((DWORD)(gap - el));
+        last = qpc();
+    }
     if (main && i == U_FLOAD && g_load_t0 && !g_load_done) {      // read: the front end may now wait for the player
         g_wait_t = e; g_wait_busy = 0;
         eb_loading = 0;                                            // no load samples, stalls count as usual meanwhile

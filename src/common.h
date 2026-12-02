@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#define EU4BOOST_VERSION "0.4.14"
+#define EU4BOOST_VERSION "0.4.15"
 #define EB_W2(x) L##x
 #define EB_W(x) EB_W2(x)        // wide string literal of a macro
 
@@ -98,7 +98,12 @@ typedef struct {
     int autorun_offscreen;        // testing only: 1 = keep it drawn off the desktop instead (never activated)
     int autorun_input;            // testing only: with autorun_offscreen, a simulated player with this seed (0 = none)
     int test_path_stats;          // testing only (aiprof.c): counts the AI loop's path searches and edge checks and how many repeat
+    int test_ai_node_orig;        // testing only (aiprof.c): the node hook calls the game's own node update instead of run_node
     char autorun_script[2048];    // testing only: with autorun_offscreen, a scripted player (autorun.c), the game stays paused
+    int autorun_newgame;          // testing only: the script starts in the front end (a new game; no -continuelastsave)
+    int front_fps;                // testing only: cap front-end frames (menus, country choice) to this rate; 0 = off
+    char watch_events[512];       // testing only (autorun.c): event names (a,b,..) logged when triggered, with the scope's tag
+    char watch_stop[512];         // testing only: event names that end the run when triggered (logged too)
     // console (console.c)
     int console_hotkey;           // 1 = Ctrl+Alt+C unlocks console commands in single-player ironman until the next game start
     // crash guards (guard.c)
@@ -136,6 +141,7 @@ typedef struct {
     int render_alert_stats;       // alerts.c: 1 = the alerts update of every frame is timed (log line at exit)
     int render_speed5_gap_pct;    // daygap.c: at speed 5 the normal frames after a daily tick get at least N % of a usual tick's time before the next day (0 = off)
     int diag_day_gap;             // daygap.c: 1 = what keeps the game from issuing the next day is counted every frame (read-only)
+    int diag_pause_watch;         // daygap.c: 1 = who writes the pause byte (a hardware data breakpoint; needs day_gap=1, read-only)
     int load_fast_rng;            // 1 (default since 0.4.12) = a load restores the random generator with its state updates only (no draws), 2 = + verify against the game's draws
     // diagnostics (uitime.c)
     int ui_timing;                // 1 = log how long save lists, the save dialog, deleting and loading take

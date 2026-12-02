@@ -182,8 +182,8 @@ SSD를 쓰는 PC 한 대에서만 시험했습니다.
 - **EU4 1.37.5.0 전용입니다.** 게임 버전이 다르면 각 기능이 스스로 꺼지고 로그에 남깁니다(크래시 대신 아무것도 안 함).
 - **멀티플레이는 검증하지 않았습니다.** 멀티에서 쓰려면 모든 참가자가 같은 버전·같은 설정을 쓰는 것을 권장합니다.
 - **철인모드 콘솔 단축키**(Ctrl+Alt+C, 기본 꺼짐)는 철인모드에서 콘솔 명령을 쓸 수 있게 하는 기능입니다. 켜고 쓰는 것은 각자 판단입니다.
-- 실험 기능(위 표의 `ai_*`, `prov_text_cache`, 0.4.13의 `alert_refresh_ms`·`parallel_provinces`·`fast_checksum`·`warm_files`, 0.4.14의 `fast_build_list`·`fast_objectives`)과 `[leaks]`의 `province_items`·`diplo_actions`·`message_popups`는 배포하는 설정 파일에서 켜져 있습니다. 자동 업데이트는 설정 파일을 바꾸지 않으므로, 새 기능을 쓰려면 릴리스 zip의 `eu4boost.ini`로 바꾸세요. 문제가 생기면 `eu4boost.ini`에서 해당 값을 `0`으로 바꾸세요. 설정 파일에 값이 없으면 꺼진 것으로 동작합니다.
-- 0.4.14의 실험 기능 `[parallel] ai_deal_memo`(평화 협상 계산 기억)와 `ai_path_ahead`(큰 군대 길찾기 미리 하기)는 배포 설정에서도 꺼져 있습니다. 시험에서는 결과가 게임과 같았지만 실제 플레이 확인이 아직 적습니다.
+- 실험 기능(위 표의 `ai_*`, `prov_text_cache`, 0.4.13의 `alert_refresh_ms`·`parallel_provinces`·`fast_checksum`·`warm_files`, 0.4.14의 `fast_build_list`·`fast_objectives`)과 `[leaks]`의 `province_items`·`diplo_actions`·`message_popups`는 배포하는 설정 파일에서 켜져 있습니다. **0.4.15부터는 설정 파일에 값이 없을 때도 배포 설정과 같게 켜집니다.** 자동 업데이트는 설정 파일을 바꾸지 않지만, 예전 설정 파일에 없던 새 기능도 이제 저절로 켜집니다. 직접 `0`으로 적어 둔 값은 그대로 꺼진 채 남습니다. 문제가 생기면 `eu4boost.ini`에서 해당 값을 `0`으로 바꾸세요.
+- 0.4.14에서 꺼서 배포한 실험 기능 `[parallel] ai_deal_memo`(평화 협상 계산 기억)와 `ai_path_ahead`(큰 군대 길찾기 미리 하기)는 0.4.15부터 켜져 있습니다. 시험에서 결과가 게임과 같았고, 실제 플레이 약 7시간에서 문제가 없었습니다. 0.4.14 설정 파일에는 두 값이 `0`으로 적혀 있으니, 그 파일을 쓰고 있다면 `1`로 바꾸세요.
 
 ---
 
@@ -234,7 +234,7 @@ SSD를 쓰는 PC 한 대에서만 시험했습니다.
 - 게임이 켜지지 않거나 크래시가 나면, 먼저 `plugins\eu4boost.dll`을 다른 곳으로 옮겨 플러그인 없이 되는지 확인해 주세요.
 - 이슈를 올릴 때는 `plugins\eu4boost.log`(직전 실행은 `eu4boost_prev.log`)를 함께 첨부해 주세요.
 - 글자가 깨지거나 로딩 중 크래시가 나면 `[allocator]`의 `zero_fill=1`을 시도해 보세요(EU4dll 호환 설정).
-- **Windows 11의 스마트 앱 컨트롤이 켜진 PC에서는 아직 동작하지 않습니다.** 게임은 켜지지만 `plugins\eu4boost.log`가 갱신되지 않고, 이벤트 뷰어의 CodeIntegrity 로그에 `eu4boost.dll` 차단(이벤트 3077)이 남습니다. 악성코드로 탐지된 것이 아니라, 릴리스 파일에 Windows 코드 서명이 없어서입니다. 코드 서명을 준비하고 있습니다(아래 "Code signing policy").
+- **Windows 11의 스마트 앱 컨트롤이 켜진 PC에서는 아직 동작하지 않습니다.** 게임은 켜지지만 `plugins\eu4boost.log`가 갱신되지 않고, 이벤트 뷰어의 CodeIntegrity 로그에 `eu4boost.dll` 차단(이벤트 3077)이 남습니다. 악성코드로 탐지된 것이 아니라, 릴리스 파일에 Windows 코드 서명이 없어서입니다. 코드 서명을 신청해 심사를 기다리고 있습니다(아래 "Code signing policy").
 
 ## 기능 목록과 자세한 설명
 
@@ -250,7 +250,7 @@ SSD를 쓰는 PC 한 대에서만 시험했습니다.
 
 ## Code signing policy (코드 서명 정책)
 
-> **상태(2026년 11월): 신청 준비 중입니다.** 0.4.14까지의 릴리스 파일에는 Windows 코드 서명이 없습니다. 승인되면 그다음 릴리스부터 아래 내용대로 서명됩니다.
+> **상태(2026년 12월): 신청했고 심사를 기다리고 있습니다.** 0.4.15까지의 릴리스 파일에는 Windows 코드 서명이 없습니다. 승인되면 그다음 릴리스부터 아래 내용대로 서명됩니다.
 
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
